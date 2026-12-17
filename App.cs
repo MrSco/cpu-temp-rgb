@@ -162,7 +162,7 @@ class App : ApplicationContext
     }
     public App()
     {
-        Log($"Starting tray 1.1 · Logitech {P.Logitech} · MSI {P.Msi}");
+        Log($"Starting tray 1.1.1 · Logitech {P.Logitech} · MSI {P.Msi}");
         var menu = new ContextMenuStrip();
         menu.Items.Add("Settings", null, (_, _) => Open());
         var pause = menu.Items.Add("Pause");

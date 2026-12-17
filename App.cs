@@ -1,0 +1,274 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using LibreHardwareMonitor.Hardware;
+using Timer = System.Windows.Forms.Timer;
+
+record Stop(int At, int Rgb)
+{
+    public Color Ink => Color.FromArgb(Rgb | unchecked((int)0xff000000));
+}
+class Profile
+{
+    public int Min { get; set; } = 40;
+    public int Max { get; set; } = 95;
+    public int Interval { get; set; } = 1000;
+    public int Smooth { get; set; } = 70;
+    public List<Stop> Stops { get; set; } = Preset(0);
+    public static List<Stop> Preset(int i) => i switch
+    {
+        1 => [new(0, 0x0066ff), new(50, 0x00ff00), new(100, 0xff0000)],
+        2 => [new(0, 0x00eaff), new(35, 0x495aff), new(65, 0xe11aff), new(85, 0xff5733), new(100, 0xff1500)],
+        _ => [new(0, 0x00ff00), new(50, 0xffff00), new(100, 0xff0000)]
+    };
+    public double Fraction(double t) => Math.Clamp((t - Min) / (Max - Min), 0, 1);
+    public Color Shade(double f)
+    {
+        var a = Stops[0];
+        foreach (var b in Stops.Skip(1))
+        {
+            if (f * 100 <= b.At)
+            {
+                double k = (100 * f - a.At) / (b.At - a.At);
+                int Mix(int x, int y) => (int)Math.Round(x + (y - x) * k);
+                return Color.FromArgb(Mix(a.Ink.R, b.Ink.R), Mix(a.Ink.G, b.Ink.G), Mix(a.Ink.B, b.Ink.B));
+            }
+            a = b;
+        }
+        return a.Ink;
+    }
+    const string FileName = "settings.json";
+    public static Profile Load()
+    {
+        if (File.Exists(FileName)) try
+            {
+                var p = JsonSerializer.Deserialize<Profile>(File.ReadAllText(FileName));
+                if (p.Min >= 0 && p.Max <= 125 && p.Min < p.Max && p.Interval is >= 250 and <= 10000 &&
+                   p.Smooth is >= 0 and <= 95 && p.Stops.Count is >= 2 and <= 12 && p.Stops[0].At == 0 &&
+                   p.Stops[^1].At == 100 && p.Stops.Zip(p.Stops.Skip(1)).All(x => x.First.At < x.Second.At))
+                {
+                    App.Log($"Loaded {p.Min}-{p.Max} C, {p.Stops.Count} stops, {p.Interval} ms");
+                    return p;
+                }
+                throw new InvalidDataException();
+            }
+            catch (Exception e) { App.Log("Invalid settings " + e.Message); File.Copy(FileName, FileName + ".bad", true); }
+        var defaults = new Profile(); defaults.Save(); return defaults;
+    }
+    public void Save()
+    {
+        File.WriteAllText(FileName + ".tmp", JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true, IgnoreReadOnlyProperties = true }));
+        File.Move(FileName + ".tmp", FileName, true);
+    }
+}
+static class Startup
+{
+    static dynamic Folder()
+    {
+        dynamic s = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service"));
+        s.Connect(); return s.GetFolder(@"\");
+    }
+    const string Name = "CpuTempRgb";
+    public static bool Enabled()
+    {
+        try { return Folder().GetTask(Name).Enabled; } catch (FileNotFoundException) { return false; }
+    }
+    public static void Set(bool enable)
+    {
+        dynamic folder = Folder();
+        if (!enable) { folder.DeleteTask(Name, 0); return; }
+
+        dynamic svc = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service"));
+        svc.Connect(); dynamic t = svc.NewTask(0);
+        string user = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
+        t.Principal.UserId = user; t.Principal.LogonType = 3; t.Principal.RunLevel = 1;
+        t.Triggers.Create(9).UserId = user;
+        t.Settings.ExecutionTimeLimit = "PT0S"; t.Settings.DisallowStartIfOnBatteries = false;
+        t.Settings.StopIfGoingOnBatteries = false; t.Settings.MultipleInstances = 2;
+        dynamic a = t.Actions.Create(0); a.Path = Environment.ProcessPath; a.WorkingDirectory = AppContext.BaseDirectory;
+        folder.RegisterTaskDefinition(Name, t, 6, user, null, 3, null);
+    }
+}
+static class Led
+{
+    const string Dll = @"C:\Program Files\LGHUB\sdks\sdk_legacy_led_x64.dll";
+    [DllImport(Dll, CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public static extern bool LogiLedInitWithName(string name);
+    [DllImport(Dll)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public static extern bool LogiLedSetTargetDevice(int d);
+    [DllImport(Dll)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public static extern bool LogiLedSetLighting(int r, int g, int b);
+    [DllImport(Dll)] public static extern void LogiLedShutdown();
+}
+class App : ApplicationContext
+{
+    [STAThread]
+    static void Main()
+    {
+        Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+        using var mutex = new Mutex(true, @"Local\CpuTempRgb.Tray", out bool first);
+        if (!first) return;
+        ApplicationConfiguration.Initialize();
+        Application.ThreadException += (_, e) => Log(e.Exception.ToString());
+        try { using var app = new App(); Application.Run(app); }
+        catch (Exception e) { Log(e.ToString()); Environment.ExitCode = 1; }
+    }
+    public static void Log(string msg)
+    {
+        try
+        {
+            const string path = "tray.log";
+            if (File.Exists(path) && new FileInfo(path).Length > 262144) File.Move(path, path + ".1", true);
+            File.AppendAllText(path, $"{DateTime.Now:s} {msg}\r\n");
+        }
+        catch { }
+    }
+    public readonly Profile P = Profile.Load();
+    Computer pc; IHardware cpu; Process agent;
+    readonly NotifyIcon tray = new() { Icon = SystemIcons.Application, Text = "CPU RGB · Starting" };
+    readonly Timer poll = new(), save = new() { Interval = 300 }, warm = new() { Interval = 1050 };
+    Editor editor;
+    bool paused, ready, initialized;
+    double? raw, filtered, preview;
+    Color? sent;
+    long retry, readAfter;
+    string badge;
+    Icon icon;
+    public double? Value => preview ?? filtered;
+    public string Status => paused ? "Paused" : !ready ? "Waiting for G HUB" : raw == null ? "Waiting for CPU" : "Connected";
+    public App()
+    {
+        Log("Starting tray");
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Settings", null, (_, _) => Open());
+        var pause = menu.Items.Add("Pause");
+        pause.Click += (_, _) =>
+        {
+            paused = !paused; pause.Text = paused ? "Resume" : "Pause";
+            if (paused) { poll.Stop(); Release(); } else { retry = 0; poll.Start(); Tick(); }
+            PaintState();
+        };
+        var startup = new ToolStripMenuItem("Start with Windows");
+        menu.Items.Add(startup);
+        menu.Opening += (_, _) => { try { startup.Checked = Startup.Enabled(); } catch (Exception e) { Log(e.Message); } };
+        startup.Click += (_, _) => { try { Startup.Set(!startup.Checked); } catch (Exception e) { MessageBox.Show(e.Message, "Startup task"); } };
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Exit", null, (_, _) => ExitThread());
+        tray.ContextMenuStrip = menu; tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) Open(); };
+        tray.Visible = true;
+        save.Tick += (_, _) => Persist();
+        warm.Tick += (_, _) =>
+        {
+            warm.Stop();
+            try
+            {
+                if (!Led.LogiLedSetTargetDevice(65535)) throw new Exception("Target failed");
+                ready = true; Log("Connected to G HUB"); PaintState();
+            }
+            catch (Exception e) { Fail(e); }
+        };
+        poll.Interval = P.Interval; poll.Tick += (_, _) => Tick(); poll.Start(); Tick();
+    }
+    void Open()
+    {
+        if (editor == null || editor.IsDisposed) editor = new Editor(this);
+        editor.Show(); editor.WindowState = FormWindowState.Normal; editor.Activate(); editor.Sync();
+    }
+    public void Changed() { poll.Interval = P.Interval; save.Stop(); save.Start(); PaintState(); }
+    void Persist()
+    {
+        save.Stop(); try { P.Save(); } catch (Exception e) { Log(e.Message); tray.ShowBalloonTip(4000, "Save failed", e.Message, ToolTipIcon.Warning); }
+    }
+    public void Preview(double? t)
+    {
+        if (preview == t) return;
+        if (!preview.HasValue || !t.HasValue) Log(t.HasValue ? "Preview started" : "Preview ended");
+        preview = t; PaintState();
+    }
+    void CloseSensor() { try { pc?.Close(); } catch { } pc = null; cpu = null; raw = filtered = null; }
+    void Tick()
+    {
+        long now = Environment.TickCount64;
+        if (now >= readAfter) try
+            {
+                if (cpu == null)
+                {
+                    pc = new Computer { IsCpuEnabled = true }; pc.Open();
+                    cpu = pc.Hardware.First(x => x.HardwareType == HardwareType.Cpu);
+                }
+                cpu.Update();
+                var sensors = cpu.Sensors.Where(s => s.SensorType == SensorType.Temperature && s.Value is > 0 and < 150);
+                var sensor = sensors.FirstOrDefault(s => s.Name == "Core (Tctl/Tdie)") ?? sensors.First();
+                raw = sensor.Value.Value;
+                if (filtered == null) Log($"{cpu.Name} | {sensor.Name} {raw:F1} C");
+                filtered = filtered == null ? raw : filtered + (raw - filtered) * (100 - P.Smooth) / 100;
+            }
+            catch (Exception e) { Log("Sensor " + e); CloseSensor(); readAfter = now + 5000; }
+        try
+        {
+            if (agent != null && agent.HasExited) { Release(); Log("G HUB stopped"); }
+            if (!initialized && now >= retry)
+            {
+                retry = now + 5000;
+                foreach (var process in Process.GetProcessesByName("lghub_agent"))
+                {
+                    if (agent == null) agent = process; else process.Dispose();
+                }
+                if (agent != null)
+                {
+                    initialized = Led.LogiLedInitWithName("CPU Temp RGB");
+                    if (initialized) warm.Start(); else Log("G HUB init failed");
+                }
+            }
+        }
+        catch (Exception e) { Fail(e); }
+        PaintState();
+    }
+    void Fail(Exception e) { Log(e.Message); Release(); retry = Environment.TickCount64 + 5000; }
+    void Release()
+    {
+        warm.Stop(); ready = false; sent = null;
+        if (initialized) { initialized = false; try { Led.LogiLedShutdown(); Log("LED shutdown"); } catch (Exception e) { Log(e.Message); } }
+        agent?.Dispose(); agent = null;
+    }
+    void PaintState()
+    {
+        var c = Value is double v ? P.Shade(P.Fraction(v)) : Color.Gray;
+        if (ready && Value != null && sent != c) try
+            {
+                int Scale(int n) => (n * 100 + 127) / 255;
+                if (!Led.LogiLedSetLighting(Scale(c.R), Scale(c.G), Scale(c.B))) throw new Exception("SetLighting failed");
+                if (sent == null) Log($"SetLighting OK #{c.ToArgb() & 0xffffff:X6}");
+                sent = c;
+            }
+            catch (Exception e) { Fail(e); }
+        string n = paused ? "Ⅱ" : raw?.ToString("F0") ?? "?";
+        string tip = $"CPU {raw:F1}°C · {Status}" + (preview != null ? $" · Preview {preview:F0}°C" : "");
+        if (tray.Text != tip) tray.Text = tip;
+        if (badge != n)
+        {
+            badge = n;
+            using var b = new Bitmap(32, 32);
+            using (var g = Graphics.FromImage(b))
+            {
+                g.Clear(Color.FromArgb(21, 24, 32));
+                using var f = new Font("Segoe UI", n.Length > 2 ? 16 : 22, FontStyle.Bold, GraphicsUnit.Pixel);
+                using var ink = new SolidBrush(paused ? Color.Silver : Color.FromArgb(Math.Max(95, (int)c.R), Math.Max(95, (int)c.G), Math.Max(95, (int)c.B)));
+                g.DrawString(n, f, ink, new RectangleF(-3, -2, 38, 36), new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center });
+            }
+            var h = b.GetHicon(); var next = (Icon)Icon.FromHandle(h).Clone(); DestroyIcon(h);
+            tray.Icon = next; icon?.Dispose(); icon = next;
+        }
+        if (editor?.Visible == true) editor.Sync();
+    }
+    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+    protected override void ExitThreadCore()
+    {
+        poll.Stop(); if (save.Enabled) Persist(); Release(); CloseSensor(); tray.Visible = false; tray.Dispose(); icon?.Dispose(); base.ExitThreadCore();
+    }
+}
+
+

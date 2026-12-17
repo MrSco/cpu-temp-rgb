@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CPU Temp RGB · Live temperature lighting for Windows</title>
+<meta name="description" content="Turn CPU temperature into keyboard and mouse lighting with a small Windows tray app for G HUB.">
+<style>
+*{box-sizing:border-box}body{background:#0d121e;color:#f3f6ff;font:17px/1.6 system-ui;margin:0}main{max-width:1120px;padding:0 5%;margin:auto}nav,footer,.row{display:flex;justify-content:space-between;align-items:center;gap:24px}nav,footer{padding:24px 0}a{color:#72efca;text-underline-offset:5px}nav b:before{content:"";display:inline-block;width:14px;height:14px;border-radius:50%;background:#72efca;margin-right:10px;box-shadow:0 0 24px #72efca}header{padding:70px 0 50px}h1,h2{line-height:1.07;letter-spacing:-.05em;margin:16px 0}h1{font-size:clamp(48px,6vw,84px)}h2{font-size:clamp(32px,4vw,54px)}p,li,footer{color:#b3c0d5}small{color:#72efca;letter-spacing:.16em;font-weight:700}header>div{flex:1}.button{display:inline-block;padding:13px 22px;border-radius:10px;background:#72efca;color:#0d121e;font-weight:700;text-decoration:none;margin:12px 0}article{padding:32px;background:#151e2e;border:1px solid #344258;border-radius:22px;flex:1;min-width:0}output{color:var(--light);font-size:60px;font-weight:bold;letter-spacing:-.05em}#keys{display:grid;grid-template-columns:repeat(11,1fr);gap:5px;margin:20px 0 34px}i{aspect-ratio:1;border:2px solid var(--light);border-radius:5px;background:color-mix(in srgb,var(--light) 14%,transparent);box-shadow:0 0 16px color-mix(in srgb,var(--light) 13%,transparent)}input{appearance:none;width:100%;height:12px;border-radius:30px;background:linear-gradient(90deg,lime,yellow,red);cursor:ew-resize}input::-webkit-slider-thumb{appearance:none;border-radius:50%;width:24px;height:24px;background:white;box-shadow:0 1px 8px #0008}section{padding:70px 0;border-top:1px solid #2c3546}img{max-width:100%;border-radius:10px;box-shadow:0 20px 55px #0005}section div{flex:1}section img:first-child{width:57%}footer{font-size:14px;border-top:1px solid #2c3546}@media(max-width:800px){.row{display:block}article{margin-top:32px}section img:first-child{width:100%;margin-bottom:35px}header,section{padding:36px 0}footer{flex-wrap:wrap}}
+</style>
+<main>
+<nav><b>CPU Temp RGB</b><a href="https://github.com/MrSco/cpu-temp-rgb">GitHub ↗</a></nav>
+<header class="row"><div><small>WINDOWS x64 · OPEN SOURCE</small><h1>See the heat<br>in every key.</h1><p>Light up your keyboard and mouse with the temperature of your CPU. Choose your colors and let a small tray app handle the rest.</p>
+<a class="button" href="https://github.com/MrSco/cpu-temp-rgb/releases/latest/download/cpu-temp-rgb-win-x64.zip">Download for Windows ↓</a><br><a href="#install">Check requirements</a></div>
+<article><small>INTERACTIVE DEMO</small><div class="row"><output for="heat"></output></div><div id="keys" aria-hidden="true"></div><input id="heat" aria-label="Simulated CPU temperature in degrees Celsius" type="range" min="40" max="95" value="56"><div style="display:flex;justify-content:space-between"><span>40°C</span><span>95°C</span></div><p>Drag to try the default gradient. This demo only changes the illustration.</p></article></header>
+<section class="row"><img src="settings.png" alt="App settings with gradient editor and preview slider"><div><small>BUILT FOR YOUR DESK</small><h2>Find your colors.</h2><p>Start with one of three palettes. Drag up to twelve stops, pick exact colors and tune how quickly the lights respond.</p><p>Hold the preview slider in the app to test the whole range on your devices. Release to return to live temperature.</p><img src="tray.png" alt="Tray menu with Settings, Pause, Start with Windows and Exit"></div></section>
+<section id="install"><small>GET STARTED</small><h2>From ZIP to tray.</h2><ol><li>Use Windows 11 x64, the <a href="https://dotnet.microsoft.com/download/dotnet/10.0">.NET 10 Desktop Runtime</a> and <a href="https://pawnio.eu/">PawnIO</a>.</li><li>In G HUB, allow apps to control illumination. Close other lighting clients.</li><li>Extract the entire ZIP into a private folder. Launch CpuTempRgb.exe and approve administrator access for CPU sensors.</li><li>Click the tray temperature for settings. Right-click to pause or start at logon.</li></ol><a href="https://github.com/MrSco/cpu-temp-rgb#uninstall">Troubleshooting and removal ↗</a></section>
+<footer>Independent project. Not affiliated with Logitech.<a href="https://github.com/MrSco/cpu-temp-rgb/blob/main/LICENSE">MIT License</a></footer>
+</main>
+<script>
+const heat=document.querySelector('input'),panel=document.querySelector('article');
+document.querySelector('#keys').innerHTML='<i></i>'.repeat(44);
+function update(){
+ const t=(Number(heat.value)-40)/55;
+ panel.style.setProperty('--light','rgb('+Math.min(255,Math.round(510*t))+','+Math.min(255,Math.round(510*(1-t)))+',0)');
+ document.querySelector('output').value=heat.value+'°C';
+}
+heat.addEventListener('input',update);update();
+</script>
+</html>

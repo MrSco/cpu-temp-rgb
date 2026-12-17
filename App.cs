@@ -240,8 +240,24 @@ class App : ApplicationContext
                 }
                 if (agent != null)
                 {
-                    initialized = Led.LogiLedInitWithName("CPU Temp RGB");
-                    if (initialized) warm.Start(); else Log("G HUB init failed");
+                    // A freshly launched G HUB rejects SDK clients until it finishes starting,
+                    // so wait for the agent to settle before connecting.
+                    double age = 60;
+                    try { age = (DateTime.Now - agent.StartTime).TotalSeconds; } catch { }
+                    if (age < 8) retry = now + 1000;
+                    else
+                    {
+                        initialized = Led.LogiLedInitWithName("CPU Temp RGB");
+                        if (initialized) warm.Start();
+                        else
+                        {
+                            // A failed init leaves the SDK half-open and every later init fails,
+                            // so reset it and rediscover the agent before the next attempt.
+                            Log("G HUB init failed");
+                            try { Led.LogiLedShutdown(); } catch (Exception e) { Log(e.Message); }
+                            agent.Dispose(); agent = null;
+                        }
+                    }
                 }
             }
         }

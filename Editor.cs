@@ -37,7 +37,7 @@ class Editor : Form
         app = a; Text = "CPU Temp RGB"; BackColor = bg; ForeColor = Color.White;
         Font = new Font("Segoe UI", 10); FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen; AutoScaleMode = AutoScaleMode.None;
-        ClientSize = new Size(600, 565);
+        ClientSize = new Size(600, 632);
         TextAt("CPU Temp RGB", 28, 16, 350, 19, Color.White, 42);
         status = TextAt("", 30, 58, 365);
         temp = TextAt("", 400, 14, 170, 24, mint, 62); temp.TextAlign = ContentAlignment.MiddleRight;
@@ -90,8 +90,13 @@ class Editor : Form
         slider.MouseUp += (_, _) => End(); slider.MouseCaptureChanged += (_, _) => End();
         Deactivate += (_, _) => End(); FormClosing += (_, _) => End();
         TextAt("Hold and drag to test the lights. Release to follow the CPU again.", 30, 483, 545);
-        TextAt("Changes save automatically", 30, 521, 435, 9, mint);
-        Btn("Done", 484, 515, 86, Close);
+        var logitech = Put(new CheckBox { Text = "Logitech keyboard && mouse", Checked = p.Logitech }, 30, 514, 270, 30);
+        var msi = Put(new CheckBox { Text = "MSI motherboard && case", Checked = p.Msi, Enabled = app.Supported }, 310, 514, 265, 30);
+        logitech.CheckedChanged += (_, _) => { p.Logitech = logitech.Checked; app.OutputsChanged(); };
+        msi.CheckedChanged += (_, _) => { p.Msi = msi.Checked; app.OutputsChanged(); };
+        TextAt(app.Supported ? "Stop MSI Center services before enabling MSI." : "MSI output requires a supported motherboard.", 30, 544, 550, 9);
+        TextAt("Changes save automatically", 30, 586, 435, 9, mint);
+        Btn("Done", 484, 580, 86, Close);
         if (DeviceDpi != 96) Scale(new SizeF(DeviceDpi / 96f, DeviceDpi / 96f));
         SelectStop(1); Sync();
     }
@@ -122,7 +127,7 @@ class Editor : Form
     {
         var t = app.Value;
         temp.Text = t.HasValue ? $"{t:F1} °C" : "— °C";
-        status.Text = app.Status + "   /   Keyboard + mouse";
+        status.Text = app.Status;
         reading.Text = (test == null ? "Live" : "Testing") + (t.HasValue ? $"   ·   #{p.Shade(p.Fraction(t.Value)).ToArgb() & 0xffffff:X6}" : "");
         position.Text = $"%   {p.Min + (p.Max - p.Min) * p.Stops[selected].At / 100d:F1}°";
         bar.Invalidate(); slider.Invalidate();

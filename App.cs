@@ -10,6 +10,8 @@ record Stop(int At, int Rgb)
 }
 class Profile
 {
+    public bool Logitech { get; set; } = true;
+    public bool Msi { get; set; } = false;
     public int Min { get; set; } = 40;
     public int Max { get; set; } = 95;
     public int Interval { get; set; } = 1000;
@@ -116,15 +118,17 @@ class App : ApplicationContext
         try { using var app = new App(); Application.Run(app); }
         catch (Exception e) { Log(e.ToString()); Environment.ExitCode = 1; }
     }
+    static readonly object logLock = new();
     public static void Log(string msg)
     {
-        try
-        {
-            const string path = "tray.log";
-            if (File.Exists(path) && new FileInfo(path).Length > 262144) File.Move(path, path + ".1", true);
-            File.AppendAllText(path, $"{DateTime.Now:s} {msg}\r\n");
-        }
-        catch { }
+        lock (logLock)
+            try
+            {
+                const string path = "tray.log";
+                if (File.Exists(path) && new FileInfo(path).Length > 262144) File.Move(path, path + ".1", true);
+                File.AppendAllText(path, $"{DateTime.Now:s} {msg}\r\n");
+            }
+            catch { }
     }
     public readonly Profile P = Profile.Load();
     Computer pc; IHardware cpu; Process agent;
@@ -138,10 +142,27 @@ class App : ApplicationContext
     string badge;
     Icon icon;
     public double? Value => preview ?? filtered;
-    public string Status => paused ? "Paused" : !ready ? "Waiting for G HUB" : raw == null ? "Waiting for CPU" : "Connected";
+    readonly BoardOutput board = new();
+    public readonly bool Supported = BoardOutput.Supported;
+    public string Status
+    {
+        get
+        {
+            string logitech = !P.Logitech ? "off" : paused ? "paused" : ready ? "ready" : "waiting";
+            string msi = !P.Msi ? "off" : !Supported ? "unsupported" : paused ? "paused" : board.Status;
+            return $"Logitech {logitech}   ·   MSI {msi}";
+        }
+    }
+    public void OutputsChanged()
+    {
+        if (!P.Logitech) Release();
+        retry = 0;
+        Changed();
+        if (!paused) Tick();
+    }
     public App()
     {
-        Log("Starting tray");
+        Log($"Starting tray 1.1 · Logitech {P.Logitech} · MSI {P.Msi}");
         var menu = new ContextMenuStrip();
         menu.Items.Add("Settings", null, (_, _) => Open());
         var pause = menu.Items.Add("Pause");
@@ -210,7 +231,7 @@ class App : ApplicationContext
         try
         {
             if (agent != null && agent.HasExited) { Release(); Log("G HUB stopped"); }
-            if (!initialized && now >= retry)
+            if (P.Logitech && !initialized && now >= retry)
             {
                 retry = now + 5000;
                 foreach (var process in Process.GetProcessesByName("lghub_agent"))
@@ -237,7 +258,8 @@ class App : ApplicationContext
     void PaintState()
     {
         var c = Value is double v ? P.Shade(P.Fraction(v)) : Color.Gray;
-        if (ready && Value != null && sent != c) try
+        board.Set(!paused && P.Msi && Supported && Value != null ? c : null);
+        if (P.Logitech && ready && Value != null && sent != c) try
             {
                 int Scale(int n) => (n * 100 + 127) / 255;
                 if (!Led.LogiLedSetLighting(Scale(c.R), Scale(c.G), Scale(c.B))) throw new Exception("SetLighting failed");
@@ -246,7 +268,7 @@ class App : ApplicationContext
             }
             catch (Exception e) { Fail(e); }
         string n = paused ? "Ⅱ" : raw?.ToString("F0") ?? "?";
-        string tip = $"CPU {raw:F1}°C · {Status}" + (preview != null ? $" · Preview {preview:F0}°C" : "");
+        string tip = (raw == null ? "Waiting for CPU" : $"CPU {raw:F1}°C") + $" · {Status}" + (preview != null ? $" · Preview {preview:F0}°C" : "");
         if (tray.Text != tip) tray.Text = tip;
         if (badge != n)
         {
@@ -267,7 +289,7 @@ class App : ApplicationContext
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
     protected override void ExitThreadCore()
     {
-        poll.Stop(); if (save.Enabled) Persist(); Release(); CloseSensor(); tray.Visible = false; tray.Dispose(); icon?.Dispose(); base.ExitThreadCore();
+        poll.Stop(); if (save.Enabled) Persist(); Release(); board.Dispose(); CloseSensor(); tray.Visible = false; tray.Dispose(); icon?.Dispose(); base.ExitThreadCore();
     }
 }
 

@@ -1,5 +1,19 @@
 # Third-party notices
 
+## MSI direct mode
+
+[Board.cs](Board.cs) is a C# adaptation of the [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) MSI 761 driver, copyright rom4ster and the OpenRGB contributors, GPL-2.0-or-later. Changes made December 2026 for CPU Temp RGB include limiting the implementation to the tested four-zone profile, using Windows HID APIs and sending a uniform color. OpenRGB credits SignalRGB for the original direct-mode work.
+
+Upstream files at revision 0589517
+
+- [Detection](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/0589517/Controllers/MSIMotherboardController/MSIMotherboardControllerDetect.cpp)
+- [Report structures](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/0589517/Controllers/MSIMotherboardController/MSIMotherboardCommon.h)
+- [MSI 761 direct-mode implementation](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/0589517/Controllers/MSIMotherboardController/MSIMotherboard761Controller/MSIMotherboard761Controller.cpp)
+
+CPU Temp RGB is distributed under GPL-2.0-or-later without warranty. See [LICENSE](LICENSE). Corresponding application source and build instructions are in the [release tag](https://github.com/MrSco/cpu-temp-rgb/tree/v1.1.0).
+
+## NuGet components
+
 The release includes unmodified NuGet dependencies. The following MPL-2.0 projects provide their source at the linked repositories. The repository revision for each version is recorded in its NuGet package metadata.
 
 - [LibreHardwareMonitorLib 0.9.7-pre642](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)

@@ -7,16 +7,51 @@
 
 A quiet Windows tray app that turns CPU temperature into a live color across Logitech G HUB devices and the MSI PRO X870E-P WIFI motherboard and case headers. Enable either output or use both. Dial in the look with a slider while your CPU stays idle.
 
+**One app, one gradient, every light.** It replaces MSI Mystic Light's CPU-temperature mode and adds it to Logitech gear that G HUB can't do on its own. No MSI Center, no Aurora, no OpenRGB running in the background.
+
 | At a glance | In the editor |
 | --- | --- |
 | ![Tray menu](docs/tray.png) | ![Settings with Logitech and MSI toggles, gradient stops and a hardware preview slider](docs/settings.png) |
 | Click the tray temperature to open settings. Right-click for quick controls. | Move a stop, pick a color, or hold the preview slider to test the lights. |
 
-## Motherboard and case lighting
+## Supported hardware
 
-**Stop MSI Center services before enabling MSI output.** Exit MSI Center and Mystic Light. In Windows Services, stop MSI Center Service, Mystic Light Service, MSI Case Service and LightKeeperService if present. Check that MSI Central Server and LEDKeeper have exited. Close other RGB clients including OpenRGB. The tray app does not stop services for you.
+| Output | Hardware | How it talks | Needs |
+| --- | --- | --- | --- |
+| 🖮 Keyboard & mouse | Logitech G HUB devices with LIGHTSYNC (tested: G316 keyboard, G502 LIGHTSPEED mouse) | G HUB legacy LED SDK, loaded from your G HUB install | G HUB running, app lighting control allowed |
+| 🖥️ Motherboard | MSI PRO X870E-P WIFI (MS-7E70) | Direct USB HID to the onboard RGB controller (`0DB0:0076`) | Nothing. No MSI software |
+| 🌀 Case fans & strips | Anything on the board's JARGB 1–3 and JAF headers | Same controller as the motherboard | Plugged into the motherboard, not a separate hub |
+| 🌡️ Temperature | Any CPU LibreHardwareMonitor can read (tested: Ryzen 7 9850X3D, `Core (Tctl/Tdie)`) | LibreHardwareMonitorLib | Administrator rights and [PawnIO](https://pawnio.eu/) |
 
-In Settings, select **MSI motherboard & case**. The option defaults to off. Support is limited to **MSI PRO X870E-P WIFI (MS-7E70)**. The controller ID is shared with other boards, so the model is checked before accessing USB. The tested profile covers JAF and JARGB 1–3. Fans or strips must follow the motherboard headers. No separate OpenRGB installation is required.
+## Motherboard and case lighting: ditch Mystic Light
+
+CPU Temp RGB drives the MSI board's RGB controller **directly over USB** using the HID driver built into Windows. It doesn't need MSI Center, Mystic Light, the MSI Center SDK, or OpenRGB. MSI's software sends its own commands to the same controller, so the two fight if both run. Pick one:
+
+1. **Uninstall MSI Center (recommended).** Remove *MSI Center* and *MSI Center SDK* in **Settings → Apps**. Then clean up the drivers it leaves behind (below). This is the tested setup.
+2. **Keep MSI Center but switch its lighting off.** Exit MSI Center. In `services.msc`, stop **MSI Center Service**, **Mystic_Light_Service**, **MSI_Case_Service** and **LightKeeperService**, and set them to *Manual* or *Disabled*. Opening MSI Center starts them again and takes the lights back.
+
+Close other RGB clients too (OpenRGB, SignalRGB and similar). The tray app never stops or removes services for you.
+
+### Clean up after uninstalling MSI Center
+
+The uninstaller can leave MSI's low-level `NTIOLib_X64.sys` kernel drivers loaded and registered, because Windows locks them while they run. This driver family appears on Microsoft's vulnerable driver blocklist, and CPU Temp RGB doesn't use it, so remove it. In an **administrator** terminal:
+
+```powershell
+# List MSI leftovers (driver services pointing into the old MSI Center folder)
+Get-CimInstance Win32_SystemDriver | ? PathName -match 'MSI Center' | Select Name, State, PathName
+
+# Stop and remove them, plus the orphaned service, then delete the folder
+foreach ($s in 'NTIOLib_MysticLight','NTIOLib_CC_COMM','MSI_Center_Service') { sc.exe stop $s; sc.exe delete $s }
+Remove-Item "${env:ProgramFiles(x86)}\MSI\MSI Center" -Recurse -Force
+```
+
+Names vary by MSI Center version, so trust the first command's output. If the folder is still locked, reboot and delete it then.
+
+### Turn it on
+
+In Settings, select **MSI motherboard & case**. The option defaults to off. Support is limited to **MSI PRO X870E-P WIFI (MS-7E70)**. The controller ID is shared with other boards, so the model is checked before accessing USB. The tested profile covers JAF and JARGB 1–3. Fans or strips must be on the motherboard headers. No separate OpenRGB installation is required.
+
+During boot, before the app starts, the board shows whatever effect is stored in its own firmware. Once the tray app is running, it takes over.
 
 The tray tooltip and editor show each output's status. Preview drives both enabled outputs. Board updates run on a separate worker that sends the newest color, skips duplicates and backs off after errors. A full board update may take a fraction of a second.
 
@@ -62,7 +97,7 @@ Run `bin\Release\net10.0-windows\win-x64\publish\CpuTempRgb.exe`. NuGet restores
 
 ## Uninstall
 
-Uncheck **Start with Windows**, then select **Exit** to hand lighting back to G HUB. Delete the extracted folder. If the app was already removed, delete the **CpuTempRgb** task in Task Scheduler. Restart any MSI services you stopped if you want MSI Center back. Shared prerequisites can remain installed.
+Uncheck **Start with Windows**, then select **Exit** to hand lighting back to G HUB. Delete the extracted folder. If the app was already removed, delete the **CpuTempRgb** task in Task Scheduler. To hand the board back to MSI, reinstall MSI Center, or restart the MSI services you stopped. Shared prerequisites can remain installed.
 
 ## License and credits
 

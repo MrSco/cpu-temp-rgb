@@ -162,7 +162,7 @@ class App : ApplicationContext
     }
     public App()
     {
-        Log($"Starting tray 1.1.1 · Logitech {P.Logitech} · MSI {P.Msi}");
+        Log($"Starting tray 1.1.2 · Logitech {P.Logitech} · MSI {P.Msi}");
         var menu = new ContextMenuStrip();
         menu.Items.Add("Settings", null, (_, _) => Open());
         var pause = menu.Items.Add("Pause");
@@ -191,7 +191,23 @@ class App : ApplicationContext
             }
             catch (Exception e) { Fail(e); }
         };
+        ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+        Microsoft.Win32.SystemEvents.PowerModeChanged += PowerChanged;
         poll.Interval = P.Interval; poll.Tick += (_, _) => Tick(); poll.Start(); Tick();
+    }
+    SynchronizationContext ui;
+    // After sleep, G HUB and the MSI controller drop our lighting while still accepting writes,
+    // so nothing fails and nothing is re-sent. Reconnect both once the system is back.
+    void PowerChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != Microsoft.Win32.PowerModes.Resume) return;
+        ui.Post(_ =>
+        {
+            Log("Resumed from sleep");
+            Release(); retry = Environment.TickCount64 + 5000;
+            board.Reopen();
+            PaintState();
+        }, null);
     }
     void Open()
     {
@@ -305,6 +321,7 @@ class App : ApplicationContext
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
     protected override void ExitThreadCore()
     {
+        Microsoft.Win32.SystemEvents.PowerModeChanged -= PowerChanged;
         poll.Stop(); if (save.Enabled) Persist(); Release(); board.Dispose(); CloseSensor(); tray.Visible = false; tray.Dispose(); icon?.Dispose(); base.ExitThreadCore();
     }
 }

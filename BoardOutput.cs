@@ -9,6 +9,7 @@ sealed class BoardOutput : IDisposable
     volatile bool closing;
     volatile string status = "waiting";
     volatile int desired;
+    volatile bool reopen;
     public string Status => status;
 
     // Multiple models share the USB ID. Only this board has been tested.
@@ -24,6 +25,10 @@ sealed class BoardOutput : IDisposable
             catch { return false; }
         }
     }
+
+    // Sleep resets the controller out of direct mode while the old handle still accepts writes,
+    // so drop the handle and run the direct-mode setup again.
+    public void Reopen() { reopen = true; changed.Set(); }
 
     public void Set(Color? c)
     {
@@ -58,6 +63,13 @@ sealed class BoardOutput : IDisposable
         {
             while (!closing)
             {
+                if (reopen)
+                {
+                    reopen = false;
+                    if (board != null) App.Log("MSI reconnecting after resume");
+                    board?.Dispose(); board = null; sent = 0; delay = 5; previousError = null;
+                    next = Environment.TickCount64 + 3000;
+                }
                 int latest = desired;
                 if (latest == 0)
                 {

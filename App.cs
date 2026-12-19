@@ -138,7 +138,8 @@ class App : ApplicationContext
     bool paused, ready, initialized;
     double? raw, filtered, preview;
     Color? sent;
-    long retry, readAfter;
+    long retry, readAfter, restartAfter;
+    int initFailures;
     string badge;
     Icon icon;
     public double? Value => preview ?? filtered;
@@ -162,7 +163,7 @@ class App : ApplicationContext
     }
     public App()
     {
-        Log($"Starting tray 1.1.2 · Logitech {P.Logitech} · MSI {P.Msi}");
+        Log($"Starting tray 1.1.3 · Logitech {P.Logitech} · MSI {P.Msi}");
         var menu = new ContextMenuStrip();
         menu.Items.Add("Settings", null, (_, _) => Open());
         var pause = menu.Items.Add("Pause");
@@ -264,13 +265,21 @@ class App : ApplicationContext
                     else
                     {
                         initialized = Led.LogiLedInitWithName("CPU Temp RGB");
-                        if (initialized) warm.Start();
+                        if (initialized) { initFailures = 0; warm.Start(); }
                         else
                         {
                             // A failed init leaves the SDK half-open and every later init fails,
                             // so reset it and rediscover the agent before the next attempt.
-                            Log("G HUB init failed");
+                            if (initFailures++ == 0) Log("G HUB init failed, retrying every 5 s");
                             try { Led.LogiLedShutdown(); } catch (Exception e) { Log(e.Message); }
+                            // After sleep the agent can refuse every SDK client until it restarts,
+                            // so restart a settled agent that keeps refusing. G HUB relaunches it.
+                            if (initFailures >= 6 && age >= 60 && now >= restartAfter)
+                            {
+                                Log($"G HUB refused {initFailures} connections, restarting its agent");
+                                initFailures = 0; restartAfter = now + 600000;
+                                try { agent.Kill(); } catch (Exception e) { Log("Agent restart failed " + e.Message); }
+                            }
                             agent.Dispose(); agent = null;
                         }
                     }

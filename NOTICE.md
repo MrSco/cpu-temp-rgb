@@ -10,7 +10,7 @@ Upstream files at revision 0589517
 - [Report structures](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/0589517/Controllers/MSIMotherboardController/MSIMotherboardCommon.h)
 - [MSI 761 direct-mode implementation](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/0589517/Controllers/MSIMotherboardController/MSIMotherboard761Controller/MSIMotherboard761Controller.cpp)
 
-CPU Temp RGB is distributed under GPL-2.0-or-later without warranty. See [LICENSE](LICENSE). Corresponding application source and build instructions are in the [release tag](https://github.com/MrSco/cpu-temp-rgb/tree/v1.1.3).
+CPU Temp RGB is distributed under GPL-2.0-or-later without warranty. See [LICENSE](LICENSE). Corresponding application source and build instructions are in the [release tag](https://github.com/MrSco/cpu-temp-rgb/tree/v1.1.4).
 
 ## NuGet components
 

@@ -105,6 +105,21 @@ static class Led
     public static extern bool LogiLedSetLighting(int r, int g, int b);
     [DllImport(Dll)] public static extern void LogiLedShutdown();
 }
+static class GHub
+{
+    const string TrayExe = @"C:\Program Files\LGHUB\system_tray\lghub_system_tray.exe";
+    public static bool Installed => File.Exists(TrayExe);
+    // Runs the same command G HUB registers for logon; its tray starts and supervises the agent.
+    // This app is elevated, so ask the desktop shell to launch it with the user's normal rights.
+    public static void Start()
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
+        int hwnd = 0;
+        dynamic desktop = shell.Windows().FindWindowSW(0, 0, 8, ref hwnd, 1);
+        if (desktop == null) throw new InvalidOperationException("Desktop shell unavailable");
+        desktop.Document.Application.ShellExecute(TrayExe, "--minimized");
+    }
+}
 class App : ApplicationContext
 {
     [STAThread]
@@ -138,8 +153,8 @@ class App : ApplicationContext
     bool paused, ready, initialized;
     double? raw, filtered, preview;
     Color? sent;
-    long retry, readAfter, restartAfter;
-    int initFailures;
+    long retry, readAfter, restartAfter, missingSince, startedAt;
+    int initFailures, starts;
     string badge;
     Icon icon;
     public double? Value => preview ?? filtered;
@@ -157,20 +172,20 @@ class App : ApplicationContext
     public void OutputsChanged()
     {
         if (!P.Logitech) Release();
-        retry = 0;
+        retry = missingSince = starts = 0;
         Changed();
         if (!paused) Tick();
     }
     public App()
     {
-        Log($"Starting tray 1.1.3 · Logitech {P.Logitech} · MSI {P.Msi}");
+        Log($"Starting tray 1.1.4 · Logitech {P.Logitech} · MSI {P.Msi}");
         var menu = new ContextMenuStrip();
         menu.Items.Add("Settings", null, (_, _) => Open());
         var pause = menu.Items.Add("Pause");
         pause.Click += (_, _) =>
         {
             paused = !paused; pause.Text = paused ? "Resume" : "Pause";
-            if (paused) { poll.Stop(); Release(); } else { retry = 0; poll.Start(); Tick(); }
+            if (paused) { poll.Stop(); Release(); } else { retry = missingSince = starts = 0; poll.Start(); Tick(); }
             PaintState();
         };
         var startup = new ToolStripMenuItem("Start with Windows");
@@ -205,7 +220,7 @@ class App : ApplicationContext
         ui.Post(_ =>
         {
             Log("Resumed from sleep");
-            Release(); retry = Environment.TickCount64 + 5000;
+            Release(); retry = Environment.TickCount64 + 5000; missingSince = starts = 0;
             board.Reopen();
             PaintState();
         }, null);
@@ -248,6 +263,8 @@ class App : ApplicationContext
         try
         {
             if (agent != null && agent.HasExited) { Release(); Log("G HUB stopped"); }
+            // Connected and 10 minutes past the last start: G HUB is healthy, so allow new starts.
+            if (ready && starts > 0 && now - startedAt >= 600000) starts = 0;
             if (P.Logitech && !initialized && now >= retry)
             {
                 retry = now + 5000;
@@ -255,8 +272,28 @@ class App : ApplicationContext
                 {
                     if (agent == null) agent = process; else process.Dispose();
                 }
-                if (agent != null)
+                if (agent == null)
                 {
+                    // G HUB starts itself at logon and replaces a lost agent within seconds.
+                    // If none appears for 30 s, G HUB itself is gone, so start it. Stop after three
+                    // starts so a G HUB that keeps crashing is not relaunched forever.
+                    if (missingSince == 0) missingSince = now;
+                    else if (now - missingSince >= 30000 && starts == 3)
+                    {
+                        starts++;
+                        Log("G HUB keeps stopping, not starting it again");
+                        tray.ShowBalloonTip(8000, "G HUB keeps stopping", "CPU Temp RGB tried to start it 3 times. Open G HUB yourself, or pause and resume to try again.", ToolTipIcon.Warning);
+                    }
+                    else if (now - missingSince >= 30000 && starts < 3 && GHub.Installed)
+                    {
+                        missingSince = startedAt = now; starts++;
+                        Log($"G HUB is not running, starting it ({starts} of 3)");
+                        try { GHub.Start(); } catch (Exception e) { Log("G HUB start failed " + e.Message); }
+                    }
+                }
+                else
+                {
+                    missingSince = 0;
                     // A freshly launched G HUB rejects SDK clients until it finishes starting,
                     // so wait for the agent to settle before connecting.
                     double age = 60;

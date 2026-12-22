@@ -83,7 +83,7 @@ The tray shows the latest CPU reading. The editor shows the smoothed temperature
 
 A .NET 10 WinForms timer reads only CPU hardware through LibreHardwareMonitor. It prefers Core (Tctl/Tdie) and falls back to the first valid temperature. The app interpolates RGB between adjacent stops, scales channels to 0–100 and sends changed colors to all supported targets. For Logitech output, G HUB supplies the proprietary LED library at runtime from its standard Program Files installation. No vendor SDK files are redistributed.
 
-The app retries missing sensors and watches for G HUB restarts. If lighting stalls, check permissions and competing SDK clients, then pause and resume. Local diagnostics rotate at 256 KiB. Review `tray.log` before sharing it because it can contain CPU names and local paths. To reset, exit and rename `settings.json`.
+The app retries missing sensors and watches for G HUB restarts. While Logitech output is on and not paused, it starts G HUB if it has been closed for 30 seconds. After three starts without G HUB staying up, it stops trying and shows a notification. Waking the PC, or pausing and resuming, allows three more. To keep G HUB closed, pause the app or uncheck Logitech. If lighting stalls, check permissions and competing SDK clients, then pause and resume. Local diagnostics rotate at 256 KiB. Review `tray.log` before sharing it because it can contain CPU names and local paths. To reset, exit and rename `settings.json`.
 
 ## Build from source
 
